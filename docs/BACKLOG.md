@@ -2,133 +2,112 @@
 
 Status legend: `[x]` Done in current codebase · `[ ]` Not yet done
 
+**Prioritization Strategy:** Immediate upcoming sprints (**Sprint 3 & Sprint 4**) focus on the **5-step Google Scholar Matching, Dual-Layer Email Extraction & Approval-Gated Gmail Automation pipeline**. Extra platform features (automated scholarship crawlers, `pgvector`, multi-provider AI, Document Vault, native OAuth reply sync, PWA) are scheduled in later sprints (**Sprint 5 & Sprint 6**).
+
 ---
 
 ## 1. Master Product Backlog
 
-### Epic A — Foundation, Auth & Database
+### Epic 1 — Foundation, Auth & Database (Implemented)
 - [x] Next.js 16 App Router + React 19 + TypeScript workspace setup
 - [x] Responsive UI shell (desktop sidebar, mobile bottom nav, toast notifications)
-- [x] PostgreSQL connection pooling via `pg` (`DATABASE_URL`)
+- [x] PostgreSQL connection pooling via `pg` (`DATABASE_URL` — Local PostgreSQL or Supabase)
 - [x] Core PostgreSQL schema (`users`, `auth_sessions`, `user_workspaces`, `platform_catalog`)
-- [x] Sign-up, sign-in, and sign-out API routes + UI forms (`scrypt` password hashing, HTTP-only session cookie)
+- [x] Sign-up, sign-in, sign-out, account details, and password change (`scrypt` + HTTP-only cookie sessions)
 - [x] Role-guarded route groups (`app/(protected)` for students, `app/(admin)` for admins)
-- [x] Account profile update (name/email) and password change with session invalidation
-- [x] Local demo seeding scripts (`create-demo-user`, `create-demo-accounts`)
-- [ ] Email verification and password reset flow
-- [ ] Google / Microsoft OAuth sign-in
-- [ ] API rate limiting, privacy consent/retention tracking, and security audit logs
+- [x] Demo account seeding scripts (`create-demo-user`, `create-demo-accounts`)
 
-### Epic B — Student Profile, CV Parsing & Workspace Sync
-- [x] Editable academic & personal profile form with instant live rescoring
-- [x] Profile completeness score ring and missing-field checklist
-- [x] Basic local regex CV text extractor (`extractBasicCV` for GPA, IELTS, email, skills)
-- [x] Optional Claude AI CV extractor (`POST /api/ai/extract`) supporting PDF, DOCX (`mammoth`), TXT, MD up to 5 MB
-- [x] Server-synced workspace (`GET`/`PUT /api/workspace`) with JSON validation (`isValidWorkspace`)
-- [x] Browser `localStorage` backup, first-login server migration, JSON export, and demo reset
-- [ ] Persistent Document Vault (versioned CV, SOP, transcripts, LoRs, certificates in S3/Supabase Storage)
-- [ ] OCR fallback for scanned PDF transcripts and structured transcript grade parsing
-- [ ] Public GitHub profile/repo import for technical skills and project evidence
-- [ ] Multi-provider AI service abstraction (Claude, OpenAI, Gemini, OpenRouter/Ollama fallback chain)
+### Epic 2 — Priority Core: Google Scholar Input Parsing & `label:` Discovery
+- [ ] **Step 1 — User Profile Parsing:** Accept user's Google Scholar profile URL as input
+- [ ] Python parser (`BeautifulSoup` or `scholarly`) to extract user name, affiliation, `h-index`, and 3–5 Research Interest tags
+- [ ] Sync extracted Google Scholar tags, affiliation, and `h-index` into the user profile / matching input
+- [ ] **Step 2 — Candidate Discovery:** Query Google Scholar `label:` search URL per user interest tag to collect top 20–30 researchers per tag (name, profile URL, tags, verified email domain text)
+- [ ] Anti-block throttling (`time.sleep(5–10)` between requests), request headers/retries, and candidate caching
 
-### Epic C — Matching Engine, Opportunities & Gap Analysis
-- [x] Hard eligibility gating (GPA/IELTS floor -> `Pass`, `Not met`, `Unknown`)
-- [x] 35/30/15/20 weighted scoring engine (`scoreOpportunity`: Academic 35, Research 30, Skills 15, Experience 20)
-- [x] Opportunity explorer (`/opportunities`) with search, country filter, funded-only toggle, and inline breakdown
-- [x] Dedicated opportunity detail page (`/opportunities/[id]`)
-- [x] Actionable gap impact simulator (`gapActions` showing additional matches unlocked)
-- [ ] Hand-curated verified evaluation test set (30 real opportunities + 20 professor pages)
-- [ ] Automated ingestion workers (EURAXESS, DAAD, FindAPhD, jobs.ac.uk, Chevening/Fulbright/MEXT)
-- [ ] Listing deduplication, deadline extraction, freshness timestamps, and stale-source flagging
-- [ ] LLM requirement parser with per-field confidence score and source URL/quote citations
-- [ ] True vector embeddings (Voyage/OpenAI/Gemini) + `pgvector` cosine similarity for research fit
-- [ ] University-level aggregate scoring and side-by-side Compare view (2–3 targets)
-- [ ] Deadline alerts (14/7/2 days), weekly email digest, and Google Calendar / ICS export
+### Epic 3 — Priority Core: Filtering & Ranking Engine
+- [ ] **Step 3.1 — Hard Filter:** Exclude candidates without a verified email domain (`Verified email at ...`)
+- [ ] **Step 3.2 — Primary Match (Interest Overlap):** Compute match score from exact + synonym Research Interest tag overlaps (e.g., 2+ shared tags = High Priority)
+- [ ] **Step 3.3 — Secondary Sorting (`h-index`):** Sort tied-score researchers by `h-index` (with toggle for peer-level proximity to the user's `h-index`)
+- [ ] Shortlist top 10–15 ranked researchers for email extraction and outreach
 
-### Epic D — Professor Discovery & Recommendations
-- [x] Live OpenAlex `/works` search (`GET /api/openalex`) with 1-hour server revalidation & sessionStorage cache
-- [x] Topic-overlap professor scoring (`scoreProfessor`) and tier helper (`tier`: `Match` / `Explore` / `Reach`)
-- [x] Private student-added custom professor creation (`customProfessors` in workspace store)
-- [x] Dedicated professor detail page (`/professors/[id]`)
-- [ ] Semantic Scholar, ORCID, and Crossref enrichment (abstracts, verified affiliations, corresponding-author contact)
-- [ ] University lab directory parser for `"Accepting students"` status (`Yes` / `No` / `Unknown` with timestamp)
-- [ ] AI-generated evidence-cited `"Why this fits you"` recommendation summaries
-- [ ] Selectivity proxy calibration for Reach / Match / Safe buckets
+### Epic 4 — Priority Core: Dual-Layer Email Finder
+- [ ] **Step 4.1 — Default Layer (Homepage Scraping):** Follow candidate's Google Scholar "Homepage" link (university/personal site) and extract email via regex
+- [ ] **Step 4.2 — Default Layer (Latest Paper PDF):** When no homepage email is found, query free arXiv / Semantic Scholar API for the candidate's latest paper PDF and scan page 1 (`pypdf`) for Corresponding Author email
+- [ ] **Step 4.3 — Fallback Layer (Search Dorking):** Query free search (`googlesearch-python` or DuckDuckGo) using `"Researcher Name" "@verified_domain" "email"` and extract email from result snippets
+- [ ] Validate extracted email syntax and match against the researcher's verified domain
 
-### Epic E — Outreach & Application Tracker
-- [x] 5-stage application pipeline (`/applications`: `Interested`, `Preparing`, `Applied`, `Interview`, `Result`)
-- [x] Per-researcher fact-based outreach draft builder (`buildDraft`)
-- [x] Draft review/approval checkboxes, recipient removal, and copy-to-clipboard (`/outreach`)
-- [ ] Per-application required-documents checklist linked to Document Vault
-- [ ] Gmail API (OAuth + Pub/Sub) and Microsoft Graph (OAuth + change notifications) mailbox connection
-- [ ] Contact email syntax + MX server verification (zero-guessing policy)
-- [ ] AI per-recipient unique drafting + near-duplicate rejection + SOP review & CV bullet rewrite tools
-- [ ] Staggered campaign sending with daily cap (10–20/day), max 2/department/week guard, and do-not-contact list
-- [ ] Automatic reply sync, AI reply classification (`Interested`, `More info`, `Not accepting`, `Referral`, `Auto-reply`), single follow-up scheduler, and campaign analytics
+### Epic 5 — Priority Core: Outreach Automation & Personal Dashboard (Google Sheet + Apps Script)
+- [ ] **Step 5 — Google Sheet Central Tracker:** Export/sync shortlisted candidates (Name, Affiliation, `h-index`, Matched Interests, Verified Domain, Extracted Email, Approval Checkbox, Status: `Pending` / `Requested` / `Replied` / `Collaborating`)
+- [ ] **Google Apps Script Trigger:** Watch Approval Checkbox column (`onEdit`); when ticked, automatically send a personalized collaboration/supervision email from the user's Gmail citing matching interests
+- [ ] Auto-update row status from `Pending` to `Requested` after send and prevent duplicate sends
+- [ ] Optional bridge syncing Google Sheet statuses back into the ScholarMatch web tracker (`/applications`)
 
-### Epic F — Admin Center & Platform Operations
-- [x] Admin overview metrics and recent account list (`/admin`)
-- [x] Account directory, role toggle (last-admin protected), profile/project editor, and cascading account delete (`/admin/users`)
-- [x] Saved CV profile inspection view (`/admin/cvs`)
-- [x] Shared opportunity & professor catalog CRUD publishing directly to student workspaces (`/admin/website`, `/admin/professors`)
-- [x] Website route and access-boundary directory (`/admin/website`)
-- [x] Separate personal & academic CSV exports with CSV formula-injection escaping (`/admin/exports`)
-- [ ] Admin AI provider/model configuration panel with per-task cost and latency metrics
-- [ ] AI Advisor chat grounded strictly in verified student profile, professor, and opportunity records
-- [ ] PWA manifest, offline shell, push notifications, and automated unit/integration/E2E test suite
+### Epic 6 — Existing Web MVP Features (Implemented)
+- [x] Editable academic profile, completeness ring (`profileStrength`), regex CV parser (`extractBasicCV`), and optional Claude CV extraction (`POST /api/ai/extract`)
+- [x] Server-synced workspace (`GET`/`PUT /api/workspace`) with `localStorage` backup, JSON export, and reset
+- [x] Heuristic opportunity matching (`scoreOpportunity` 35/30/15/20), filters, detail page (`/opportunities/[id]`), and gap simulator (`gapActions`)
+- [x] Live OpenAlex `/works` search (`GET /api/openalex`), keyword professor ranking (`scoreProfessor`), and private custom professors
+- [x] Copy-ready outreach draft generator (`/outreach`) and 5-stage application tracker (`/applications`)
+- [x] Admin Center: user/role management, CV profile viewer, shared catalog CRUD, route directory, and personal/academic CSV exports (`/admin/*`)
+
+### Epic 7 — Extra / Deferred Platform Features (Later Sprints)
+- [ ] Persistent Document Vault (versioned CV, SOP, transcripts, LoRs in S3 / Supabase Storage)
+- [ ] Scanned transcript OCR fallback & GitHub public API project/skills import
+- [ ] Automated scholarship crawlers (EURAXESS, DAAD, FindAPhD, jobs.ac.uk, Chevening/Fulbright/MEXT) + deduplication
+- [ ] LLM requirement parser with per-field confidence score & source sentence citations
+- [ ] True vector embeddings & `pgvector` research-fit similarity + University Compare view
+- [ ] Multi-provider AI adapter layer (Claude, OpenAI, Gemini, OpenRouter/Ollama fallback chain)
+- [ ] SOP review, CV bullet rewrite suggestions, and zero-hallucination AI advisor chat
+- [ ] Native Gmail API (Pub/Sub) & Microsoft Graph OAuth reply sync, AI reply classification, and 10–14 day follow-up scheduler
+- [ ] Deadline calendar export (ICS / Google Calendar), weekly digest, rate limiting, consent/retention policies, PWA offline/push, and E2E tests
 
 ---
 
 ## 2. Sprint Design & Feature Tracker
 
-### Sprint 1 — Core Prototype & Auth Foundation `[x]`
-Goal: Stand up the Next.js App Router application, PostgreSQL persistence, authentication, and synced student workspace.
-- [x] App Router layout, responsive sidebar/bottom nav, and CSS design system (`app/globals.css`)
+### Sprint 1 — Core App, Auth & PostgreSQL Foundation `[x]`
+Goal: Deliver the Next.js App Router scaffold, PostgreSQL schema, authentication, and synced workspace.
+- [x] App shell, responsive sidebar/bottom nav, and custom CSS system (`app/globals.css`)
 - [x] PostgreSQL schema (`database/schema.sql`) and `pg` connection pool (`lib/db.ts`)
-- [x] Server-side auth with `scrypt` + HTTP-only cookie sessions (`lib/auth.ts`, `lib/auth-http.ts`, `/sign-in`, `/sign-up`)
-- [x] Protected student layout guard (`app/(protected)/layout.tsx`) and admin layout guard (`app/(admin)/layout.tsx`)
-- [x] Student state provider with PostgreSQL sync + `localStorage` fallback (`components/scholarmatch/provider.tsx`, `/api/workspace`)
-- [x] Demo user & admin CLI seed scripts (`scripts/create-demo-accounts.mjs`, `scripts/create-demo-user.mjs`)
+- [x] Server-side `scrypt` auth & HTTP-only session cookies (`lib/auth.ts`, `/sign-in`, `/sign-up`)
+- [x] Protected student (`app/(protected)`) and admin (`app/(admin)`) route groups
+- [x] Student workspace sync (`GET`/`PUT /api/workspace`) + `localStorage` backup + demo seed scripts
 
-### Sprint 2 — Student Discovery, Matching & Admin Center `[x]`
-Goal: Deliver the complete interactive student loop (profile -> matches -> professors -> drafts -> tracker) plus platform administration.
-- [x] Profile editor, completeness ring, regex CV extractor, and optional Claude PDF/DOCX extraction (`/profile`, `/api/ai/extract`)
-- [x] Account details & password management (`components/scholarmatch/account-profile.tsx`, `/api/auth/account`, `/api/auth/password`)
-- [x] 35/30/15/20 scoring engine, eligibility rules, and gap simulation (`lib/matching.ts`, `/dashboard`, `/opportunities`, `/opportunities/[id]`)
-- [x] OpenAlex live publication-author search + private custom professor form (`/api/openalex`, `/professors`, `/professors/[id]`)
-- [x] Draft-only outreach generator & 5-stage tracker (`/outreach`, `/applications`, `/settings`)
-- [x] Admin panel: user management, CV profiles, shared catalog CRUD, route map, and CSV export (`/admin/*`, `/api/admin/*`)
+### Sprint 2 — Web MVP Discovery, Matching & Admin Center `[x]`
+Goal: Complete the initial interactive student prototype and platform administration tools.
+- [x] Profile editor, completeness ring, regex extractor, and optional Claude PDF/DOCX extraction
+- [x] Account & password management (`components/scholarmatch/account-profile.tsx`)
+- [x] 35/30/15/20 sample opportunity scoring engine and gap impact simulator (`lib/matching.ts`)
+- [x] Live OpenAlex `/works` search + custom private professor creation (`/professors`)
+- [x] Draft-only outreach generator (`/outreach`) and 5-stage application tracker (`/applications`)
+- [x] Full Admin Center (`/admin/*`: users, roles, CVs, catalog CRUD, routes, CSV exports)
 
-### Sprint 3 — Verified Data Ingestion, Document Vault & Vector Search `[ ]`
-Goal: Replace illustrative sample listings with verified data ingestion, document storage, and semantic similarity.
-- [ ] Create evaluation test dataset (30 real opportunities + 20 professor pages JSON)
-- [ ] Add object storage (Supabase Storage or S3) and `documents` table for Document Vault (CV/SOP/transcript/LoR versions)
-- [ ] Enable `pgvector` extension + `professor_papers` embedding pipeline for research-fit similarity
-- [ ] Build scheduled ingestion workers (Vercel Cron / Inngest) for EURAXESS, DAAD, and university portals
-- [ ] Add LLM requirement parser with confidence scores and source sentence citations
-- [ ] Add university aggregate cards, side-by-side Compare view, deadline alerts, and ICS / Google Calendar export
+### Sprint 3 (Priority Next) — Google Scholar Parser, `label:` Discovery & Ranking `[ ]`
+Goal: Implement Steps 1–3 of the priority pipeline to turn a user's Google Scholar URL into a ranked list of verified-domain researchers.
+- [ ] Build Python Google Scholar profile parser (`BeautifulSoup` / `scholarly`) extracting name, affiliation, `h-index`, and 3–5 interest tags
+- [ ] Build `label:` candidate discovery script querying Google Scholar for top 20–30 profiles per tag with `time.sleep(5–10)` throttling
+- [ ] Implement Hard Filter (`Verified email at ...` domain required)
+- [ ] Implement Primary Match engine (exact + synonym Research Interest tag overlap scoring, High Priority for 2+ tag matches)
+- [ ] Implement Secondary Sorting by `h-index` (with peer-proximity sorting option) and connect to UI/API endpoint
 
-### Sprint 4 — Multi-Provider AI Service, SOP Review & Advisor `[ ]`
-Goal: Decouple AI calls into a plug-and-play provider layer and add high-value writing/advisor features.
-- [ ] Build provider-independent AI adapter layer (Anthropic, OpenAI, Gemini, OpenRouter/Ollama) with fallback chain
-- [ ] Add scanned transcript OCR fallback and structured test score parsing
-- [ ] Implement SOP review against program requirements and professor topics
-- [ ] Implement evidence-only CV bullet rewrite suggestions
-- [ ] Build AI Advisor chat grounded in verified DB records (zero-hallucination guardrails)
-- [ ] Admin AI provider/model switcher and evaluation accuracy benchmark runner
+### Sprint 4 (Priority) — Dual-Layer Email Finder & Google Sheet Gmail Automation `[ ]`
+Goal: Implement Steps 4–5 + Personal Research Dashboard to find emails for the top 10–15 matches and automate approval-gated Gmail outreach.
+- [ ] Build Layer 1A Homepage scraper (regex email extraction from linked personal/university sites)
+- [ ] Build Layer 1B Paper PDF extractor (arXiv / Semantic Scholar API lookup + page-1 `pypdf` Corresponding Author email scan)
+- [ ] Build Layer 2 Search Engine Dorking fallback (`"Researcher Name" "@verified_domain" "email"` via `googlesearch-python` / DuckDuckGo)
+- [ ] Create Google Sheet tracker template (`Pending`, `Requested`, `Replied`, `Collaborating` + Approval Checkbox) & export/sync flow
+- [ ] Write Google Apps Script automation triggered on Approval Checkbox tick to send personalized Gmail outreach and mark status `Requested`
 
-### Sprint 5 — Mailbox OAuth & Outreach Campaign Automation `[ ]`
-Goal: Enable safe, user-approved, staggered email sending from the student's real inbox with reply tracking.
-- [ ] Gmail API (OAuth + Pub/Sub) and Microsoft Graph (OAuth + change notifications) mailbox connection
-- [ ] Encrypted OAuth token storage (`mailboxes`) and disconnect/wipe flow
-- [ ] Crossref / lab directory contact email extraction + syntax/MX verification
-- [ ] Batch campaign builder, per-recipient AI drafting, and near-duplicate uniqueness check
-- [ ] Staggered sender worker with daily cap (10–20/day), max 2/department/week limit, and `do_not_contact` enforcement
-- [ ] Reply classification worker, single 10–14 day follow-up scheduler, and campaign analytics UI
+### Sprint 5 — Verified Opportunity Ingestion, Document Vault & Vector AI `[ ]`
+Goal: Expand beyond the core outreach pipeline with automated scholarship ingestion, document storage, and semantic embeddings.
+- [ ] Add object storage (S3 / Supabase Storage) & `documents` table for versioned CV/SOP/transcripts + OCR fallback + GitHub API import
+- [ ] Build ingestion workers (EURAXESS, DAAD, FindAPhD, government portals) with deduplication and LLM requirement citations
+- [ ] Enable `pgvector` embeddings for research-fit scoring and add university Compare view
+- [ ] Refactor AI calls into a plug-and-play multi-provider adapter layer (Claude, OpenAI, Gemini, OpenRouter/Ollama)
 
-### Sprint 6 — Security Hardening, Testing & Launch Readiness `[ ]`
-Goal: Harden privacy, reliability, and quality for real student pilots.
-- [ ] Add API rate limiting, CSRF/origin checks, privacy consent & data retention policies
-- [ ] Add unit tests (matching, validation, auth) and Playwright E2E tests
-- [ ] Add PWA manifest, service worker offline shell, and push notifications
-- [ ] Mobile/tablet accessibility audit, error boundaries, and pilot feedback polish
+### Sprint 6 — Native Multi-Inbox Sync, Writing Assistants & Production Hardening `[ ]`
+Goal: Add advanced AI writing tools, native OAuth reply tracking, and production security/PWA polish.
+- [ ] Add native Gmail API (Pub/Sub) & Microsoft Graph OAuth reply sync, AI reply classification, and 10–14 day follow-up scheduler
+- [ ] Implement SOP review, CV bullet rewrite suggestions, and grounded AI advisor chat
+- [ ] Add deadline calendar export (ICS / Google Calendar) and weekly digest alerts
+- [ ] Add API rate limiting, consent/retention policies, automated unit/E2E tests, and PWA offline/push support

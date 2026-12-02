@@ -432,3 +432,23 @@ All `(protected)` and `(admin)` pages sit inside `ScholarMatchProvider`, which r
 | **OpenAlex search fails or empty results** | [`app/api/openalex/route.ts`](../app/api/openalex/route.ts), [`components/scholarmatch/screens/recommendations.tsx`](../components/scholarmatch/screens/recommendations.tsx) |
 | **Admin user edit/delete/catalog/CSV bugs** | [`app/api/admin/route.ts`](../app/api/admin/route.ts), [`app/api/admin/catalog/route.ts`](../app/api/admin/catalog/route.ts), [`app/api/admin/export/route.ts`](../app/api/admin/export/route.ts), [`components/admin/admin-panel.tsx`](../components/admin/admin-panel.tsx), [`lib/catalog.ts`](../lib/catalog.ts) |
 | **Sidebar / mobile menu / route highlight bug** | [`components/scholarmatch/dashboard-shell.tsx`](../components/scholarmatch/dashboard-shell.tsx), [`components/scholarmatch/routes.ts`](../components/scholarmatch/routes.ts), [`next.config.ts`](../next.config.ts), [`app/globals.css`](../app/globals.css) |
+
+---
+
+## 10. Planned Priority Pipeline (Sprints 3–4 — Not Yet Implemented)
+
+This section documents the upcoming prioritized architecture from [`ABOUT_PROJECT.md`](./ABOUT_PROJECT.md) and [`BACKLOG.md`](./BACKLOG.md). None of the Python / Google Apps Script modules below exist in the repository yet.
+
+```mermaid
+flowchart TD
+    ScholarUrl["1. User Google Scholar Profile URL"] --> ParseProfile["Python Parser (BeautifulSoup / scholarly)\nName, Affiliation, h-index, 3-5 Interest Tags"]
+    ParseProfile --> TagDiscovery["2. Candidate Discovery\nGoogle Scholar label: search (20-30 per tag)\ntime.sleep(5-10s) anti-block throttle"]
+    TagDiscovery --> HardFilter["3. Hard Filter & Ranking\nRequire 'Verified email at ...' domain\nScore exact + synonym tag overlap\nTie-break sort by h-index / peer proximity"]
+    HardFilter --> Shortlist["Top 10-15 Shortlisted Researchers"]
+    Shortlist --> EmailLayer1["4A. Default Email Finder\nHomepage regex scrape\nelse latest arXiv/Semantic Scholar PDF + pypdf"]
+    EmailLayer1 -- "Not found" --> EmailLayer2["4B. Fallback Search Dorking\nResearcher Name + verified domain + email\n(googlesearch-python / DuckDuckGo)"]
+    EmailLayer1 -- "Found" --> SheetTracker["5. Google Sheet Central Dashboard\nPending -> Requested -> Replied -> Collaborating"]
+    EmailLayer2 --> SheetTracker
+    SheetTracker -- "Approval Checkbox ticked" --> AppsScript["Google Apps Script Trigger\nSend personalized Gmail & set status = Requested"]
+```
+

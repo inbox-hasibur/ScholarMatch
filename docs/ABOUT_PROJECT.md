@@ -1,46 +1,49 @@
 # About ScholarMatch
 
-ScholarMatch is a full-stack academic matching workspace that helps students check eligibility for Master's/PhD opportunities and scholarships, discover aligned research supervisors, identify concrete profile gaps, and prepare tailored outreach drafts.
+ScholarMatch is a research supervisor and opportunity matching workspace that helps students and researchers discover aligned collaborators/professors from a **Google Scholar profile URL** or **CV/academic profile**, rank best-fit verified matches, uncover missing requirements, find contact emails, and run approval-gated Gmail outreach.
 
 ## The Problem
-- **Scattered requirements:** GPA floors, IELTS bands, skills, and supervisor research topics are spread across university pages and PDFs.
-- **Blind applications:** Students apply to programs they cannot pass hard eligibility checks for while missing strong-fit openings.
-- **Unclear next steps:** Applicants rarely know which specific improvement unlocks the most opportunities.
-- **Slow outreach:** Finding relevant professors and drafting non-generic emails takes hours of manual work.
+- **Manual supervisor discovery:** Finding professors or collaborators who share your exact research sub-topics across Google Scholar and university pages takes hours.
+- **Hidden contact info & requirements:** Google Scholar hides direct emails (showing only verified domains), while scholarship GPA/IELTS rules are scattered across portals.
+- **Blind or generic outreach:** Generic cold emails get ignored; students lack a lightweight way to extract verified contacts, personalize emails with matching topics, and track replies.
 
 ## The Solution
-Upload or enter your academic profile once. ScholarMatch evaluates hard eligibility rules, calculates a transparent **0–100 fit score** (Academic `35%`, Research `30%`, Skills `15%`, Experience `20%`), simulates gap improvements, searches real publication authors via **OpenAlex**, generates fact-based outreach drafts, and tracks applications in one synced pipeline.
+1. **Priority Pipeline (Google Scholar -> Match -> Email -> Outreach):**
+   - **Input Parsing:** User submits a Google Scholar profile link; Python (`BeautifulSoup` / `scholarly`) extracts name, affiliation, `h-index`, and 3–5 Research Interest tags.
+   - **Candidate Discovery:** Query Google Scholar `label:` search (`time.sleep(5–10)` rate-limited) for top 20–30 researchers per interest tag.
+   - **Filtering & Ranking:** Hard-filter for a `Verified email at ...` domain, rank by exact/synonym interest tag overlap, and sort ties by `h-index` (or peer `h-index` proximity).
+   - **Dual-Layer Email Finder:** Check the candidate's Homepage with regex or extract Corresponding Author email from their latest arXiv / Semantic Scholar paper PDF (`pypdf`), falling back to search snippet lookup (`"Name" "@verified_domain" "email"`).
+   - **Approval-Gated Outreach & Tracker:** Track shortlisted researchers (`Pending` → `Requested` → `Replied` → `Collaborating`) in a Google Sheet / ScholarMatch tracker, triggering personalized Gmail sends via Google Apps Script only when the Approval Checkbox is ticked.
+2. **Opportunity Eligibility & Profile Workspace (Live Web App):**
+   - Next.js + PostgreSQL dashboard supporting CV/profile editing, optional Claude CV parsing, OpenAlex lookup, 35/30/15/20 heuristic opportunity scoring, gap simulation, and admin catalog management.
 
 ## Tech Stack
 
 | Layer | Technology |
 |---|---|
-| **Framework & UI** | Next.js 16 (App Router), React 19, TypeScript 5 |
-| **Styling & Icons** | Custom CSS (`app/globals.css`), `lucide-react` |
-| **Database** | PostgreSQL (`pg` connection pool; works with Local PostgreSQL or Supabase) |
-| **Authentication** | Custom `scrypt` password hashing + SHA-256 HTTP-only cookie sessions |
-| **CV & AI Parsing** | `mammoth` (DOCX), native PDF base64, optional Anthropic Claude API (`/api/ai/extract`) |
-| **Research Data** | OpenAlex `/works` REST API (`/api/openalex`) |
+| **Web App & UI** | Next.js 16 (App Router), React 19, TypeScript 5, Custom CSS, `lucide-react` |
+| **Database & Auth** | PostgreSQL (`pg` pool; Local PostgreSQL or Supabase), `scrypt` + HTTP-only cookie sessions |
+| **Discovery & Extraction (Web)** | OpenAlex `/works` API, `mammoth` (DOCX), optional Anthropic Claude API |
+| **Scholar Pipeline (Priority Next)** | Python (`BeautifulSoup` / `scholarly`, `pypdf`, arXiv / Semantic Scholar APIs, search fallback) |
+| **Outreach Automation (Priority Next)** | Google Sheets + Google Apps Script (`onEdit` approval trigger -> Gmail) |
 
 ## Core Features
 
 ### Live in Current Build
-- **Auth & Roles:** PostgreSQL-backed registration, sign-in, password/account management, and separated Student (`/dashboard`) and Admin (`/admin`) portals.
-- **Profile & CV Extraction:** Editable academic profile, completeness ring, local regex parser, and optional Claude AI extraction (PDF, DOCX, TXT, MD up to 5 MB; files are not stored).
-- **Matching & Gap Simulation:** Filterable opportunity explorer with `Pass` / `Not met` / `Unknown` gates, component score breakdown, and simulated gap impact counts.
-- **Professor Discovery:** Live OpenAlex author search, keyword-overlap scoring, and private student-added professor profiles.
-- **Outreach & Tracker:** Fact-based email draft generator (copy-ready, draft-only) and a 5-stage tracker (`Interested` → `Result`) synced to PostgreSQL + `localStorage`.
-- **Admin Center:** User/role management, CV profile viewer, shared catalog editor, route inventory, and personal/academic CSV exports.
+- **Auth & Roles:** PostgreSQL registration/sign-in and separated Student (`/dashboard`) and Admin (`/admin`) portals.
+- **Profile, CV & OpenAlex:** Editable academic profile, regex + optional Claude CV parser, live OpenAlex author search, and private custom professor entries.
+- **Heuristic Matching & Tracker:** 35/30/15/20 sample opportunity scoring, gap action simulator, copy-ready outreach drafts, 5-stage tracker, and Admin CSV exports.
 
-### Planned Roadmap
-- Automated opportunity ingestion (EURAXESS, DAAD, government portals) and calendar export (ICS).
-- Multi-provider AI layer with `pgvector` semantic similarity, SOP review, and AI advisor chat.
-- Gmail / Outlook OAuth mailbox sync for staggered, user-approved outreach campaigns and reply tracking.
+### Priority Next (Sprints 3–4)
+- **Google Scholar URL Parser & `label:` Discovery:** Extract user tags/`h-index` and discover throttled `label:` researcher pools.
+- **Verified-Domain, Tag-Overlap & `h-index` Ranker:** Hard-filter verified domains, score synonym/exact tag matches, and sort by `h-index`.
+- **Dual-Layer Email Finder & Apps Script Automation:** Homepage/PDF (`pypdf`) + search-dork email extraction feeding a Google Sheet approval-triggered Gmail sender.
 
-> **Scope Note:** Default catalog listings are illustrative placeholders until curated by an admin. Match scores use rule/keyword heuristics, OpenAlex verifies authorship (not supervision availability), and automated email sending is not yet connected.
+### Later Roadmap (Sprints 5–6)
+- Automated scholarship crawlers (EURAXESS, DAAD), `pgvector` embeddings, multi-provider AI adapters, Document Vault, SOP review, and native Gmail/Outlook OAuth reply sync.
 
 ## Related Docs
-- [`CODEBASE_MAP.md`](./CODEBASE_MAP.md) — File tree, Mermaid architecture graphs, schemas, APIs, and code logic
-- [`BACKLOG.md`](./BACKLOG.md) — Full product backlog and Sprint 1–6 tracker
-- [`ORIGINAL_PROJECT_PLAN.md`](./ORIGINAL_PROJECT_PLAN.md) — Original detailed project plan
-- [`README.md`](../README.md) — Setup guide (Supabase / Local PostgreSQL) and scripts
+- [`CODEBASE_MAP.md`](./CODEBASE_MAP.md) — Current project file tree, Mermaid graphs, schemas, APIs, and code logic
+- [`BACKLOG.md`](./BACKLOG.md) — Prioritized product backlog and Sprint 1–6 tracker
+- [`ORIGINAL_PROJECT_PLAN.md`](./ORIGINAL_PROJECT_PLAN.md) — Original detailed project specification
+- [`README.md`](../README.md) — Setup guide (Local PostgreSQL / Supabase) and scripts
