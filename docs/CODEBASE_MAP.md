@@ -94,7 +94,7 @@ ScholarMatch/
 │   └── admin-panel-migration.sql                 # Idempotent migration adding is_admin, email index, workspace & catalog tables
 │
 ├── docs/
-│   ├── ABOUT_PROJECT.md                          # High-level problem, solution, target users, and feature summary
+│   ├── ABOUT_PROJECT.md                          # Concise overview, problem, solution, tech stack, and core features
 │   ├── BACKLOG.md                                # Master product backlog + Sprint 1-6 tracker ([x] / [ ])
 │   ├── CODEBASE_MAP.md                           # This file: architecture, dependencies, schemas, symbol map
 │   └── ORIGINAL_PROJECT_PLAN.md                  # Initial revision-4 product plan and 60-day / 7-day roadmap
