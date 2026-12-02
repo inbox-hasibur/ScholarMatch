@@ -3,6 +3,7 @@ import {createContext,useCallback,useContext,useEffect,useMemo,useRef,useState,t
 import {usePathname,useRouter} from "next/navigation";
 import {initialProfile,initialStore,opportunities,sampleProfessors,type Profile,type Professor,type Stage,type Store,type View} from "@/lib/data";
 import {buildDraft,extractBasicCV,gapActions,profileStrength,scoreOpportunity,scoreProfessor,tier} from "@/lib/matching";
+import {rankScholarCandidates,scholarCandidateToProfessor,type RankedScholarCandidate,type ScholarCandidate,type ScholarSortMode,type ScholarUserProfile} from "@/lib/scholar-matching";
 import {isValidWorkspace} from "@/lib/workspace-validation";
 import {asList} from "./ui";
 import {pathToView,VIEW_PATHS} from "./routes";
@@ -28,6 +29,14 @@ function useStateValue(userId:string,userName:string,userEmail:string,isAdmin:bo
   const [liveProfessors,setLiveProfessors]=useState<Professor[]>([]);
   const [researchLoading,setResearchLoading]=useState(false);
   const [researchError,setResearchError]=useState("");
+  const [scholarUrlInput,setScholarUrlInput]=useState<string|null>(null);
+  const [scholarProfileLoading,setScholarProfileLoading]=useState(false);
+  const [scholarRawCandidates,setScholarRawCandidates]=useState<ScholarCandidate[]>([]);
+  const [scholarDiscoveryMeta,setScholarDiscoveryMeta]=useState<{totalDiscovered:number;filteredOutCount:number}|null>(null);
+  const [scholarTagsInput,setScholarTagsInput]=useState<string|null>(null);
+  const [scholarSortMode,setScholarSortMode]=useState<ScholarSortMode>("highest_hindex");
+  const [scholarLoading,setScholarLoading]=useState(false);
+  const [scholarError,setScholarError]=useState("");
   const [file,setFile]=useState<File|null>(null);
   const [cvText,setCvText]=useState("");
   const [extracting,setExtracting]=useState(false);
@@ -87,6 +96,7 @@ function useStateValue(userId:string,userName:string,userEmail:string,isAdmin:bo
     return ()=>{cancelled=true;};
   },[storageKey,userName,userEmail]);
   useEffect(()=>{try{const cached=sessionStorage.getItem("scholarmatch-live-professors-v1");if(cached){const parsed=JSON.parse(cached);if(Array.isArray(parsed))setLiveProfessors(parsed);}}catch{}},[]);
+  useEffect(()=>{try{const cached=sessionStorage.getItem("scholarmatch-scholar-candidates-v1");if(cached){const parsed=JSON.parse(cached) as {candidates?:ScholarCandidate[];totalDiscovered?:number;filteredOutCount?:number};if(Array.isArray(parsed?.candidates)){setScholarRawCandidates(parsed.candidates);setScholarDiscoveryMeta({totalDiscovered:parsed.totalDiscovered??parsed.candidates.length,filteredOutCount:parsed.filteredOutCount??0});}}}catch{}},[]);
   useEffect(()=>{if(hydrated){try{localStorage.setItem(storageKey,JSON.stringify(store));}catch{setWorkspaceSyncError("This browser could not save a local backup of your workspace.");}}},[store,hydrated,storageKey]);
   useEffect(()=>{
     if(!hydrated||!workspaceSyncReady)return;
@@ -118,6 +128,7 @@ function useStateValue(userId:string,userName:string,userEmail:string,isAdmin:bo
     return ()=>window.removeEventListener("scholarmatch-catalog-updated",reloadCatalog);
   },[]);
   useEffect(()=>{if(hydrated)sessionStorage.setItem("scholarmatch-live-professors-v1",JSON.stringify(liveProfessors));},[liveProfessors,hydrated]);
+  useEffect(()=>{if(hydrated)sessionStorage.setItem("scholarmatch-scholar-candidates-v1",JSON.stringify({candidates:scholarRawCandidates,...(scholarDiscoveryMeta||{totalDiscovered:0,filteredOutCount:0})}));},[scholarRawCandidates,scholarDiscoveryMeta,hydrated]);
   const notify=useCallback((message:string)=>{setToast(message);window.setTimeout(()=>setToast(""),3500);},[]);
   const navigate=(next:View)=>{setMobileMenu(false);setActiveOpportunity(null);router.push(VIEW_PATHS[next]);window.scrollTo({top:0,behavior:"smooth"});};
   const setProfile=(patch:Partial<Profile>)=>setStore(s=>({...s,profile:{...s.profile,...patch}}));
@@ -128,7 +139,16 @@ function useStateValue(userId:string,userName:string,userEmail:string,isAdmin:bo
   const eligible=matchList.filter(o=>o.fit.eligibility!=="Not met");
   const strong=eligible.filter(o=>o.fit.score>=60).length;
   const actions=useMemo(()=>gapActions(p,opportunityCatalog),[p,opportunityCatalog]);
-  const professors=[...(liveProfessors.length?liveProfessors:professorCatalog),...(store.customProfessors||[])];
+  const activeScholarTags=useMemo(()=>{
+    const raw=(scholarTagsInput??p.interests).trim();
+    return asList(raw).slice(0,5);
+  },[scholarTagsInput,p.interests]);
+  const rankedScholar=useMemo<RankedScholarCandidate[]>(
+    ()=>rankScholarCandidates(scholarRawCandidates,activeScholarTags,{sortMode:scholarSortMode,userHIndex:p.hIndex??null}).candidates,
+    [scholarRawCandidates,activeScholarTags,scholarSortMode,p.hIndex],
+  );
+  const scholarProfessors=useMemo(()=>rankedScholar.map(scholarCandidateToProfessor),[rankedScholar]);
+  const professors=[...(liveProfessors.length?liveProfessors:professorCatalog),...scholarProfessors,...(store.customProfessors||[])];
   const ranked=useMemo(()=>professors.map(x=>({...x,score:scoreProfessor(p,x)})).sort((a,b)=>b.score-a.score),[professors,p]);
   const shownOpp=matchList.filter(o=>{
     const t=`${o.title} ${o.organization} ${o.country} ${o.area}`.toLowerCase();
@@ -168,6 +188,58 @@ function useStateValue(userId:string,userName:string,userEmail:string,isAdmin:bo
       notify(`${data.professors.length} research authors found via OpenAlex`);
     }catch(e){setResearchError(e instanceof Error?e.message:"Research search unavailable");}finally{setResearchLoading(false);}
   };
+  const importScholarProfile=async(urlOverride?:string)=>{
+    const url=(urlOverride??(scholarUrlInput??p.scholarUrl??"")).trim();
+    if(!url){notify("Paste your Google Scholar profile URL first");return;}
+    setScholarProfileLoading(true);setScholarError("");
+    try{
+      const response=await fetch("/api/scholar/profile",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url})});
+      const data=await response.json() as {profile?:ScholarUserProfile;error?:string};
+      if(!response.ok||!data.profile)throw new Error(data.error||"Could not parse Google Scholar profile.");
+      const imported=data.profile;
+      const interestString=imported.interests.join(", ");
+      setProfile({
+        ...(imported.name?{name:imported.name}:{}),
+        ...(imported.affiliation?{university:imported.affiliation}:{}),
+        ...(interestString?{interests:interestString}:{}),
+        ...(imported.hIndex!==null?{hIndex:imported.hIndex}:{}),
+        scholarUrl:imported.scholarUrl,
+      });
+      if(interestString)setScholarTagsInput(interestString);
+      setScholarUrlInput(imported.scholarUrl);
+      notify(`Imported ${imported.interests.length} tags${imported.hIndex!==null?` and h-index ${imported.hIndex}`:""} from Google Scholar`);
+    }catch(e){
+      const msg=e instanceof Error?e.message:"Google Scholar import failed.";
+      setScholarError(msg);notify(msg);
+    }finally{setScholarProfileLoading(false);}
+  };
+  const discoverScholar=async(options:{perTag?:number;enrichTop?:number}={})=>{
+    if(!activeScholarTags.length){setScholarError("Add 1 to 5 research interest tags first.");return;}
+    setScholarLoading(true);setScholarError("");
+    try{
+      const response=await fetch("/api/scholar/discover",{
+        method:"POST",
+        headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({
+          tags:activeScholarTags,
+          userHIndex:p.hIndex??null,
+          sortMode:scholarSortMode,
+          perTag:options.perTag??20,
+          enrichTop:options.enrichTop??0,
+        }),
+      });
+      const data=await response.json() as {candidates?:RankedScholarCandidate[];totalDiscovered?:number;filteredOutCount?:number;error?:string};
+      if(!response.ok)throw new Error(data.error||"Google Scholar discovery failed.");
+      const list=Array.isArray(data.candidates)?data.candidates:[];
+      setScholarRawCandidates(list);
+      setScholarDiscoveryMeta({totalDiscovered:data.totalDiscovered??list.length,filteredOutCount:data.filteredOutCount??0});
+      if(!list.length)setScholarError("No verified-domain researchers matched those tags.");
+      else notify(`${list.length} verified-domain researchers ranked from Google Scholar`);
+    }catch(e){
+      setScholarError(e instanceof Error?e.message:"Google Scholar discovery unavailable.");
+    }finally{setScholarLoading(false);}
+  };
+  const clearScholarResults=()=>{setScholarRawCandidates([]);setScholarDiscoveryMeta(null);setScholarError("");};
   const doBasicExtract=async()=>{
     let text=cvText.trim();
     if(file&&/\.(txt|md)$/i.test(file.name))text=(await file.text()).slice(0,100000);
@@ -200,6 +272,9 @@ function useStateValue(userId:string,userName:string,userEmail:string,isAdmin:bo
     opportunities:opportunityCatalog,sampleProfessors:professorCatalog,
     oppQuery,setOppQuery,country,setCountry,fundedOnly,setFundedOnly,
     profSearch,setProfSearch,liveProfessors,setLiveProfessors,researchLoading,researchError,
+    scholarUrlInput,setScholarUrlInput,scholarProfileLoading,importScholarProfile,
+    scholarTagsInput,setScholarTagsInput,activeScholarTags,scholarSortMode,setScholarSortMode,
+    rankedScholar,scholarDiscoveryMeta,scholarLoading,scholarError,discoverScholar,clearScholarResults,
     file,setFile,cvText,setCvText,extracting,activeOpportunity,setActiveOpportunity,
     notify,navigate,setProfile,reset,p,strength,matchList,eligible,strong,actions,
     professors,ranked,shownOpp,countries,addTracked,addRecipient,addCustomProfessor,copy,onSearch,

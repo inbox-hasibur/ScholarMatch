@@ -190,6 +190,8 @@ export default function AdminPanel({currentUserId,section="overview"}:{currentUs
     {path:"/api/auth/account",name:"Account API",access:"Signed-in users"},
     {path:"/api/workspace",name:"Workspace API",access:"Signed-in users"},
     {path:"/api/openalex",name:"Research search API",access:"Signed-in users"},
+    {path:"/api/scholar/profile",name:"Google Scholar profile API",access:"Signed-in users"},
+    {path:"/api/scholar/discover",name:"Google Scholar discovery API",access:"Signed-in users"},
     {path:"/api/ai/extract",name:"Optional CV extraction API",access:"Signed-in users"},
     {path:"/admin",name:"Admin overview",access:"Administrators"},
     {path:"/admin/users",name:"User management",access:"Administrators"},

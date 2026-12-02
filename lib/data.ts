@@ -18,6 +18,8 @@ export type Profile = {
   targetCountries: string;
   fundingRequired: boolean;
   statement: string;
+  scholarUrl?: string;
+  hIndex?: number | null;
 };
 export type Opportunity = {
   id: string;
@@ -40,8 +42,11 @@ export type Professor = {
   topics: string[];
   paper: string;
   url: string;
-  source: "sample" | "openalex" | "user";
+  source: "sample" | "openalex" | "scholar" | "user";
   accepting: "Unknown";
+  verifiedDomain?: string;
+  hIndex?: number | null;
+  citedBy?: number | null;
 };
 export type Tracked = { id: string; kind: "opportunity" | "professor"; title: string; subtitle: string; stage: Stage };
 export type Recipient = { id: string; professor: Professor; approved: boolean };

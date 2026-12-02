@@ -562,3 +562,12 @@ input[type=checkbox]{accent-color:#365ee8;width:15px;height:15px}
  .admin-export-note{grid-column:auto}
  .admin-routes-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
+.scholar-controls{display:grid;grid-template-columns:2fr 1fr;gap:14px;margin-bottom:14px}
+.scholar-actions-row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.scholar-meta-row{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.verified-pill{display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:999px;background:#e8f8f3;color:#087f64;font-size:11px;font-weight:700}
+.priority-pill{display:inline-block;padding:2px 8px;border-radius:999px;font-size:10px;font-weight:800;letter-spacing:.3px;text-transform:uppercase;margin-bottom:3px}
+.priority-high{background:#e7f8ef;color:#0a7f4e}
+.priority-medium{background:#edf1ff;color:#3257db}
+.priority-low{background:#f1f5f9;color:#64748b}
+@media(max-width:780px){.scholar-controls{grid-template-columns:1fr}}

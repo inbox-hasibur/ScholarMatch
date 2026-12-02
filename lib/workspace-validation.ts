@@ -17,6 +17,8 @@ export function isValidProfile(value:unknown):value is Profile{
     ||(value.interests as string).length>2000||(value.projects as string).length>10000
     ||(value.targetCountries as string).length>1000||(value.statement as string).length>10000)return false;
   if(graduationYear&&(!/^\d{4}$/.test(graduationYear)||Number(graduationYear)<1950||Number(graduationYear)>2100))return false;
+  if(value.scholarUrl!==undefined&&(typeof value.scholarUrl!=="string"||value.scholarUrl.length>500))return false;
+  if(value.hIndex!==undefined&&value.hIndex!==null&&(typeof value.hIndex!=="number"||!Number.isFinite(value.hIndex)||value.hIndex<0||value.hIndex>1000))return false;
 
   return (value.degree==="Master's"||value.degree==="PhD")
     &&typeof value.gpa==="number"&&Number.isFinite(value.gpa)&&value.gpa>=0
@@ -35,8 +37,11 @@ function isValidProfessor(value:unknown):value is Professor{
     &&value.topics.every(topic=>typeof topic==="string"&&topic.length<=200)
     &&typeof value.paper==="string"&&value.paper.length<=1000
     &&typeof value.url==="string"&&value.url.length<=1000
-    &&(value.source==="sample"||value.source==="openalex"||value.source==="user")
-    &&value.accepting==="Unknown";
+    &&(value.source==="sample"||value.source==="openalex"||value.source==="scholar"||value.source==="user")
+    &&value.accepting==="Unknown"
+    &&(value.verifiedDomain===undefined||(typeof value.verifiedDomain==="string"&&value.verifiedDomain.length<=253))
+    &&(value.hIndex===undefined||value.hIndex===null||(typeof value.hIndex==="number"&&Number.isFinite(value.hIndex)&&value.hIndex>=0))
+    &&(value.citedBy===undefined||value.citedBy===null||(typeof value.citedBy==="number"&&Number.isFinite(value.citedBy)&&value.citedBy>=0));
 }
 
 export function isValidWorkspace(value:unknown):value is Store{

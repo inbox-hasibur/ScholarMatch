@@ -9,7 +9,7 @@ This document is the complete technical reference for **ScholarMatch**. Feed thi
 ```text
 ScholarMatch/
 ├── .env.example                                  # Template for DATABASE_URL, ANTHROPIC_API_KEY, OPENALEX_API_KEY
-├── .gitignore                                    # Ignores node_modules/, .next/, .env*, *.tsbuildinfo, .DS_Store
+├── .gitignore                                    # Ignores node_modules/, .next/, .env*, *.tsbuildinfo, .DS_Store, __pycache__/
 ├── AGENTS.md                                     # Next.js agent rules + repo docs/commit workflow rules
 ├── next-env.d.ts                                 # Next.js generated TypeScript declarations
 ├── next.config.ts                                # devIndicators:false, allowedDevOrigins, /dashboard/* permanent redirects
@@ -58,6 +58,9 @@ ScholarMatch/
 │       │   └── password/route.ts                 # POST: verify currentPassword, update hash, revoke old sessions, issue new cookie
 │       ├── workspace/route.ts                    # GET: load user_workspaces + platform_catalog; PUT: validate & upsert Store JSON
 │       ├── openalex/route.ts                     # GET ?q=...: cached OpenAlex /works author lookup (max 18 authors)
+│       ├── scholar/
+│       │   ├── profile/route.ts                  # POST: validate Scholar URL, run Python parser -> affiliation, h-index, tags
+│       │   └── discover/route.ts                 # POST: run Python label: discovery + rankScholarCandidates()
 │       ├── ai/
 │       │   └── extract/route.ts                  # POST FormData(file): PDF/DOCX(mammoth)/TXT/MD -> Anthropic Claude JSON extraction
 │       └── admin/
@@ -106,11 +109,17 @@ ScholarMatch/
 │   ├── data.ts                                   # Shared TS types + initialProfile, opportunities[10], sampleProfessors[6]
 │   ├── db.ts                                     # server-only: globalThis pg.Pool singleton from process.env.DATABASE_URL
 │   ├── matching.ts                               # Pure scoring/extraction/drafting functions (client & server safe)
+│   ├── scholar-matching.ts                       # Verified-domain hard filter, synonym/exact tag overlap, h-index ranker
+│   ├── scholar-matching.test.ts                  # Node test suite for rankScholarCandidates & priority logic
+│   ├── scholar-runner.ts                         # server-only: execFile wrapper invoking scripts/scholar_scraper.py
 │   └── workspace-validation.ts                   # Strict runtime schema validators (isValidProfile, isValidWorkspace)
 │
 └── scripts/
     ├── create-demo-accounts.mjs                  # CLI script: seeds student@scholarmatch.local & admin@scholarmatch.local
-    └── create-demo-user.mjs                      # CLI script: seeds demo@scholarmatch.local (non-admin)
+    ├── create-demo-user.mjs                      # CLI script: seeds demo@scholarmatch.local (non-admin)
+    ├── requirements.txt                          # Python dependencies (beautifulsoup4, requests)
+    ├── scholar_scraper.py                        # BeautifulSoup Google Scholar profile parser & throttled label: discovery
+    └── test_scholar_scraper.py                   # Python unittest suite for HTML parsing, throttling & block detection
 ```
 
 ---
@@ -124,7 +133,7 @@ ScholarMatch/
 | **Database** | PostgreSQL via `pg` `^8.23.1` | Raw parameterized SQL queries via `Pool` in [`lib/db.ts`](../lib/db.ts); compatible with local PostgreSQL or managed PostgreSQL (e.g., Supabase, Neon) |
 | **Auth** | Custom cookie sessions + Node `crypto` | `scrypt` per-user 16-byte random salt (`scrypt$<salt>$<key>`); SHA-256 session token hash stored in `auth_sessions`; HTTP-only `scholarmatch_session` cookie (7 days TTL) |
 | **Document Parsing** | `mammoth` `^1.11.0` + native PDF base64 | `.docx` parsed to text with `mammoth`; `.pdf` sent directly as base64 `document` block to Claude; `.txt`/`.md` read as text |
-| **External APIs** | OpenAlex `/works` & Anthropic `/v1/messages` | OpenAlex requires no key for basic use (`OPENALEX_API_KEY` optional); AI extraction requires `ANTHROPIC_API_KEY` (`ANTHROPIC_MODEL` defaults to `claude-sonnet-4-5`) |
+| **External APIs & Workers** | OpenAlex `/works`, Anthropic `/v1/messages`, Python `scholar_scraper.py` | OpenAlex key optional; AI extraction requires `ANTHROPIC_API_KEY`; Scholar worker uses `beautifulsoup4` + `requests` (`PYTHON_BIN` optional, defaults to `python`) |
 
 ---
 
@@ -154,14 +163,17 @@ flowchart TD
         AuthApi["/api/auth/*\nsignup, signin, signout, account, password"]
         WorkspaceApi["/api/workspace\nGET & PUT"]
         OpenAlexApi["/api/openalex\nGET ?q=..."]
+        ScholarApi["/api/scholar/*\nPOST profile & discover"]
         AiExtractApi["/api/ai/extract\nPOST FormData"]
         AdminApi["/api/admin/*\nusers, cvs, catalog, export"]
     end
 
-    subgraph CoreLib["Shared & Server Libraries (lib/*)"]
+    subgraph CoreLib["Shared & Server Libraries (lib/* + scripts/*)"]
         AuthLib["lib/auth.ts + lib/auth-http.ts"]
         CatalogLib["lib/catalog.ts"]
         MatchingLib["lib/matching.ts + lib/data.ts"]
+        ScholarLib["lib/scholar-matching.ts + lib/scholar-runner.ts"]
+        PyWorker["scripts/scholar_scraper.py\nBeautifulSoup + requests"]
         ValidationLib["lib/workspace-validation.ts"]
         DbLib["lib/db.ts (pg Pool)"]
     end
@@ -169,6 +181,7 @@ flowchart TD
     subgraph ExternalAndDb["Persistence & External Services"]
         PG["PostgreSQL\nusers, auth_sessions, user_workspaces, platform_catalog"]
         OpenAlex["api.openalex.org/works"]
+        GoogleScholar["scholar.google.com/citations"]
         Anthropic["api.anthropic.com/v1/messages"]
     end
 
@@ -187,10 +200,13 @@ flowchart TD
     StudentScreens --> Provider
     Provider --> WorkspaceApi
     Provider --> OpenAlexApi
+    Provider --> ScholarApi
     Provider --> AiExtractApi
     AdminPanel --> AdminApi
     StudentScreens --> MatchingLib
+    StudentScreens --> ScholarLib
     Provider --> MatchingLib
+    Provider --> ScholarLib
     Provider --> ValidationLib
 
     AuthApi --> AuthLib
@@ -200,6 +216,10 @@ flowchart TD
     WorkspaceApi --> DbLib
     OpenAlexApi --> AuthLib
     OpenAlexApi --> OpenAlex
+    ScholarApi --> AuthLib
+    ScholarApi --> ScholarLib
+    ScholarLib --> PyWorker
+    PyWorker --> GoogleScholar
     AiExtractApi --> AuthLib
     AiExtractApi --> Anthropic
     AdminApi --> AuthLib
@@ -332,9 +352,21 @@ Pure functions shared between browser UI and logic checks:
 - **`extractBasicCV(text)`**: Regex extraction for GPA/CGPA, IELTS, email, and a fixed 15-item skill keyword list.
 - **`buildDraft(p, prof)`**: Generates `{ subject, body }` referencing matching/first topic, `p.projects`, and `p.interests` without claiming open supervision or real email addresses.
 
+### [`lib/scholar-matching.ts`](../lib/scholar-matching.ts), [`lib/scholar-runner.ts`](../lib/scholar-runner.ts) & [`scripts/scholar_scraper.py`](../scripts/scholar_scraper.py)
+- **`scholar_scraper.py`**:
+  - `validate_scholar_profile_url(url)`: Allows only `https://scholar.google.com/citations?user=<ID>` (prevents SSRF).
+  - `parse_profile_html(html, url)`: BeautifulSoup parser extracting `name`, `affiliation`, `hIndex`, `citedBy`, `verifiedDomain`, `homepageUrl`, `recentPaper`, and up to 5 `interests`.
+  - `discover_candidates(tags, per_tag, min_delay=5.0, max_delay=10.0, enrich_top=0)`: Queries `mauthors=label:<slug>` with `time.sleep(random.uniform(5, 10))` between requests, deduplicates by `scholarId`, optionally enriches top verified matches with individual `hIndex` pages, and stops immediately if Google Scholar returns `403`/`429` or human-verification HTML (`ScholarBlockedError`).
+- **`runScholarScraper(args, timeoutMs)`** ([`lib/scholar-runner.ts`](../lib/scholar-runner.ts)): `server-only` `execFile` runner executing `scripts/scholar_scraper.py` without shell interpolation; surfaces `ScholarWorkerError` (`429` on block, `503` if Python missing, `504` on timeout).
+- **Filtering & Ranking** ([`lib/scholar-matching.ts`](../lib/scholar-matching.ts)):
+  - `hasVerifiedEmailDomain(candidate)`: Hard filter requiring a valid `Verified email at <domain>` entry.
+  - `scoreInterestOverlap(userTags, candidateTags)`: Matches exact tags (`+1.0`) and canonical synonym-cluster or high-token-overlap tags (`+0.75`), assigning `"High Priority"` (`>= 2` matches), `"Medium Priority"` (`1` match), or `"Low Priority"`.
+  - `rankScholarCandidates(candidates, userTags, { sortMode, userHIndex })`: Applies hard filter, scores tag overlap, and sorts ties by `"highest_hindex"` (descending, fallback to `citedBy`) or `"peer_proximity"` (closest `|candidate.hIndex - userHIndex|`).
+  - `scholarCandidateToProfessor(candidate)`: Maps a candidate to `Professor` (`source: "scholar"`) for `/outreach`, `/applications`, and `/professors/[id]`.
+
 ### [`lib/workspace-validation.ts`](../lib/workspace-validation.ts)
-- **`isValidProfile(value)`**: Checks field types, string lengths (`name` 2..100, `email` valid & <=254, `projects`/`statement` <=10000, `graduationYear` optional 1950..2100), `degree` in `["Master's", "PhD"]`, `gpaScale` in `[4, 5, 10, 100]`, `0 <= gpa <= gpaScale`, `0 <= ielts <= 9`, boolean `fundingRequired`.
-- **`isValidWorkspace(value)`**: Validates `profile`, `tracked` (max 500, stage in 5 valid values, kind `"opportunity" | "professor"`), `recipients` (max 500), optional `customProfessors` (max 200, `accepting === "Unknown"`), and total serialized size `<= 1,000,000` bytes.
+- **`isValidProfile(value)`**: Checks field types, string lengths (`name` 2..100, `email` valid & <=254, `projects`/`statement` <=10000, `graduationYear` optional 1950..2100, optional `scholarUrl` <=500, optional `hIndex` 0..1000), `degree` in `["Master's", "PhD"]`, `gpaScale` in `[4, 5, 10, 100]`, `0 <= gpa <= gpaScale`, `0 <= ielts <= 9`, boolean `fundingRequired`.
+- **`isValidWorkspace(value)`**: Validates `profile`, `tracked` (max 500, stage in 5 valid values, kind `"opportunity" | "professor"`), `recipients` (max 500), optional `customProfessors` (max 200, `source` in `"sample" | "openalex" | "scholar" | "user"`, `accepting === "Unknown"`), and total serialized size `<= 1,000,000` bytes.
 
 ---
 
@@ -377,6 +409,8 @@ Pure functions shared between browser UI and logic checks:
 | `/api/workspace` | `GET` | Signed-in | Loads `user_workspaces` row + `getPlatformCatalog()` | `200` `{ workspace, opportunities, professors }`; `401` unauth; `503` DB/validation error |
 | `/api/workspace` | `PUT` | Signed-in | JSON `{ workspace }` <= 1 MB validated via `isValidWorkspace` | `200` `{ saved: true }`; `400` invalid JSON/schema; `401` unauth; `413` >1 MB; `503` DB error |
 | `/api/openalex` | `GET` | Signed-in | Query `?q=` (>=3 chars, max 100); queries OpenAlex `/works` since `2022-01-01`, `per_page=30`, `revalidate: 3600`, 12s timeout | `200` `{ professors[<=18], fetchedAt, note }`; `400` short query; `401` unauth; `502` upstream failure |
+| `/api/scholar/profile` | `POST` | Signed-in | JSON `{ url }` matching `https://scholar.google.com/citations?user=...`; runs Python `profile` parser | `200` `{ profile, fetchedAt }`; `400` invalid URL; `401` unauth; `429` Scholar blocked; `502`/`503` worker error |
+| `/api/scholar/discover` | `POST` | Signed-in | JSON `{ tags[1..5], userHIndex?, sortMode?, perTag?, enrichTop? }`; runs throttled Python `discover` + `rankScholarCandidates` | `200` `{ candidates, filteredOutCount, totalDiscovered, queriedLabels, fetchedAt, note }`; `400`/`401`/`429`/`502`/`503`/`504` |
 | `/api/ai/extract` | `POST` | Signed-in | `FormData` `file` (`.pdf`, `.docx`, `.txt`, `.md`, <= 5 MB); requires `ANTHROPIC_API_KEY`; 30s timeout | `200` `{ profile, note }`; `400`/`413`/`415` file errors; `401` unauth; `502` Claude error; `503` key missing |
 | `/api/admin` | `GET` | Admin | Optional `?userId=` numeric | `200` `{ users }` summary list or `{ user }` with full `workspace`; `400`/`403`/`404`/`503` |
 | `/api/admin` | `PATCH` | Admin | `{ userId, isAdmin?, name?, email?, projects?, profile? }` | Transactional update across `users` + `user_workspaces`; blocks demoting self or last admin (`409`) |
@@ -403,9 +437,11 @@ All `(protected)` and `(admin)` pages sit inside `ScholarMatchProvider`, which r
    - If invalid, sets `workspaceSyncError` without sending bad data to the API.
 3. **Catalog Hot-Refresh:**
    - Listens to `window` custom event `"scholarmatch-catalog-updated"` (dispatched by `AdminPanel` on catalog save) to re-fetch `/api/workspace`.
-4. **OpenAlex Cache & Ranking:**
+4. **OpenAlex & Google Scholar Cache & Ranking:**
    - `liveProfessors` persists in `sessionStorage` under `"scholarmatch-live-professors-v1"`.
-   - Combined `professors` list uses `(liveProfessors.length ? liveProfessors : professorCatalog)` concatenated with `store.customProfessors`.
+   - `scholarRawCandidates` persists in `sessionStorage` under `"scholarmatch-scholar-candidates-v1"` and re-ranks client-side via `rankScholarCandidates` whenever `scholarSortMode` (`"highest_hindex"` vs `"peer_proximity"`), `activeScholarTags`, or `p.hIndex` changes.
+   - `importScholarProfile` calls `POST /api/scholar/profile` from `/profile`; `discoverScholar` calls `POST /api/scholar/discover` from `/professors`.
+   - Combined `professors` list uses `(liveProfessors.length ? liveProfessors : professorCatalog)`, `scholarProfessors`, and `store.customProfessors`.
    - Memoized derivations: `matchList` (sorted descending by `scoreOpportunity`), `eligible`, `strong` (`score >= 60`), `actions` (`gapActions`), `ranked` (sorted by `scoreProfessor`), `shownOpp` (filtered by `oppQuery`, `country`, `fundedOnly`).
 
 ### `AdminPanel` & `CvProfiles` ([`components/admin/`](../components/admin/admin-panel.tsx))
@@ -430,22 +466,19 @@ All `(protected)` and `(admin)` pages sit inside `ScholarMatchProvider`, which r
 | **Wrong opportunity/professor score or eligibility** | [`lib/matching.ts`](../lib/matching.ts), [`lib/data.ts`](../lib/data.ts) |
 | **CV upload / Claude extraction errors** | [`app/api/ai/extract/route.ts`](../app/api/ai/extract/route.ts), [`components/scholarmatch/screens/profile.tsx`](../components/scholarmatch/screens/profile.tsx) |
 | **OpenAlex search fails or empty results** | [`app/api/openalex/route.ts`](../app/api/openalex/route.ts), [`components/scholarmatch/screens/recommendations.tsx`](../components/scholarmatch/screens/recommendations.tsx) |
+| **Google Scholar import, discovery or ranking bugs** | [`scripts/scholar_scraper.py`](../scripts/scholar_scraper.py), [`lib/scholar-runner.ts`](../lib/scholar-runner.ts), [`lib/scholar-matching.ts`](../lib/scholar-matching.ts), [`app/api/scholar/profile/route.ts`](../app/api/scholar/profile/route.ts), [`app/api/scholar/discover/route.ts`](../app/api/scholar/discover/route.ts) |
 | **Admin user edit/delete/catalog/CSV bugs** | [`app/api/admin/route.ts`](../app/api/admin/route.ts), [`app/api/admin/catalog/route.ts`](../app/api/admin/catalog/route.ts), [`app/api/admin/export/route.ts`](../app/api/admin/export/route.ts), [`components/admin/admin-panel.tsx`](../components/admin/admin-panel.tsx), [`lib/catalog.ts`](../lib/catalog.ts) |
 | **Sidebar / mobile menu / route highlight bug** | [`components/scholarmatch/dashboard-shell.tsx`](../components/scholarmatch/dashboard-shell.tsx), [`components/scholarmatch/routes.ts`](../components/scholarmatch/routes.ts), [`next.config.ts`](../next.config.ts), [`app/globals.css`](../app/globals.css) |
 
 ---
 
-## 10. Planned Priority Pipeline (Sprints 3–4 — Not Yet Implemented)
+## 10. Planned Priority Pipeline (Sprint 4 — Not Yet Implemented)
 
-This section documents the upcoming prioritized architecture from [`ABOUT_PROJECT.md`](./ABOUT_PROJECT.md) and [`BACKLOG.md`](./BACKLOG.md). None of the Python / Google Apps Script modules below exist in the repository yet.
+Steps 1–3 (Google Scholar URL parsing, throttled `label:` discovery, and verified-domain/tag-overlap/`h-index` ranking) are live in [`scripts/scholar_scraper.py`](../scripts/scholar_scraper.py), [`lib/scholar-matching.ts`](../lib/scholar-matching.ts), and `/api/scholar/*`. The remaining **Sprint 4** outreach modules below are planned next:
 
 ```mermaid
 flowchart TD
-    ScholarUrl["1. User Google Scholar Profile URL"] --> ParseProfile["Python Parser (BeautifulSoup / scholarly)\nName, Affiliation, h-index, 3-5 Interest Tags"]
-    ParseProfile --> TagDiscovery["2. Candidate Discovery\nGoogle Scholar label: search (20-30 per tag)\ntime.sleep(5-10s) anti-block throttle"]
-    TagDiscovery --> HardFilter["3. Hard Filter & Ranking\nRequire 'Verified email at ...' domain\nScore exact + synonym tag overlap\nTie-break sort by h-index / peer proximity"]
-    HardFilter --> Shortlist["Top 10-15 Shortlisted Researchers"]
-    Shortlist --> EmailLayer1["4A. Default Email Finder\nHomepage regex scrape\nelse latest arXiv/Semantic Scholar PDF + pypdf"]
+    Shortlist["Top 10-15 Ranked Candidates (from Sprint 3)"] --> EmailLayer1["4A. Default Email Finder\nHomepage regex scrape\nelse latest arXiv/Semantic Scholar PDF + pypdf"]
     EmailLayer1 -- "Not found" --> EmailLayer2["4B. Fallback Search Dorking\nResearcher Name + verified domain + email\n(googlesearch-python / DuckDuckGo)"]
     EmailLayer1 -- "Found" --> SheetTracker["5. Google Sheet Central Dashboard\nPending -> Requested -> Replied -> Collaborating"]
     EmailLayer2 --> SheetTracker

@@ -24,20 +24,20 @@ ScholarMatch is a research supervisor and opportunity matching workspace that he
 | **Web App & UI** | Next.js 16 (App Router), React 19, TypeScript 5, Custom CSS, `lucide-react` |
 | **Database & Auth** | PostgreSQL (`pg` pool; Local PostgreSQL or Supabase), `scrypt` + HTTP-only cookie sessions |
 | **Discovery & Extraction (Web)** | OpenAlex `/works` API, `mammoth` (DOCX), optional Anthropic Claude API |
-| **Scholar Pipeline (Priority Next)** | Python (`BeautifulSoup` / `scholarly`, `pypdf`, arXiv / Semantic Scholar APIs, search fallback) |
-| **Outreach Automation (Priority Next)** | Google Sheets + Google Apps Script (`onEdit` approval trigger -> Gmail) |
+| **Scholar Pipeline (Sprint 3 Live)** | Python (`BeautifulSoup`, `requests`, `time.sleep(5–10)`), TypeScript ranking (`lib/scholar-matching.ts`) |
+| **Outreach Automation (Sprint 4 Next)** | Python (`pypdf`, arXiv / Semantic Scholar, search fallback), Google Sheets + Apps Script (`onEdit` -> Gmail) |
 
 ## Core Features
 
 ### Live in Current Build
 - **Auth & Roles:** PostgreSQL registration/sign-in and separated Student (`/dashboard`) and Admin (`/admin`) portals.
+- **Google Scholar Import & Discovery:** Paste a Google Scholar profile URL (`/profile`) to import affiliation, `h-index`, and 3–5 interest tags via Python (`BeautifulSoup`), then run throttled `label:` candidate discovery on `/professors`.
+- **Verified-Domain, Tag-Overlap & `h-index` Ranker:** Hard-filters for `Verified email at ...`, scores exact and synonym tag matches (`High Priority` for 2+ matches), and sorts ties by highest `h-index` or peer proximity.
 - **Profile, CV & OpenAlex:** Editable academic profile, regex + optional Claude CV parser, live OpenAlex author search, and private custom professor entries.
 - **Heuristic Matching & Tracker:** 35/30/15/20 sample opportunity scoring, gap action simulator, copy-ready outreach drafts, 5-stage tracker, and Admin CSV exports.
 
-### Priority Next (Sprints 3–4)
-- **Google Scholar URL Parser & `label:` Discovery:** Extract user tags/`h-index` and discover throttled `label:` researcher pools.
-- **Verified-Domain, Tag-Overlap & `h-index` Ranker:** Hard-filter verified domains, score synonym/exact tag matches, and sort by `h-index`.
-- **Dual-Layer Email Finder & Apps Script Automation:** Homepage/PDF (`pypdf`) + search-dork email extraction feeding a Google Sheet approval-triggered Gmail sender.
+### Priority Next (Sprint 4)
+- **Dual-Layer Email Finder & Apps Script Automation:** Homepage regex / paper PDF (`pypdf`) + search-dork email extraction feeding a Google Sheet approval-triggered Gmail sender.
 
 ### Later Roadmap (Sprints 5–6)
 - Automated scholarship crawlers (EURAXESS, DAAD), `pgvector` embeddings, multi-provider AI adapters, Document Vault, SOP review, and native Gmail/Outlook OAuth reply sync.
