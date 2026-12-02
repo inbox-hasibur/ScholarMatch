@@ -2,6 +2,13 @@
 
 A runnable, responsive prototype based on the accompanying ScholarMatch project plan (`docs/ORIGINAL_PROJECT_PLAN.md`). This is **not** the complete 60-day production application or even the complete seven-day demo spec. It deliberately uses fictional data unless you perform a live OpenAlex search. It does **not** send emails, store uploaded CVs, or claim admission predictions.
 
+## Documentation
+
+- [About ScholarMatch](docs/ABOUT_PROJECT.md) — problem, solution, target users, and core features summary
+- [Backlog & Sprint Tracker](docs/BACKLOG.md) — full product backlog and sprint progress (`[x]` / `[ ]`)
+- [Codebase Map](docs/CODEBASE_MAP.md) — project file tree, visual architecture graphs, schemas, APIs, and frontend/backend logic
+- [Original Project Plan](docs/ORIGINAL_PROJECT_PLAN.md) — full 60-day / 7-day product specification
+
 ## Get it running
 
 Requires Node.js 20.9+ (Node 22 recommended), npm, and internet access for the initial package install.
@@ -12,7 +19,19 @@ cp .env.example .env.local
 npm run dev
 ```
 
-Before starting the app, create a PostgreSQL database named `scholarmatch`, apply `database/schema.sql`, and set `DATABASE_URL` in `.env.local`. For example, with PostgreSQL tools installed:
+On Windows PowerShell, use `Copy-Item .env.example .env.local` instead of `cp`. If PowerShell blocks `npm` due to script execution policy (`npm.ps1 cannot be loaded`), run `npm.cmd run dev` (and `npm.cmd install`, `npm.cmd run create-demo-accounts`) or use Command Prompt (`cmd`).
+
+### Database setup (PostgreSQL: Local or Supabase)
+
+The app connects directly to PostgreSQL via `pg` (`DATABASE_URL` in `.env.local`). You can use **either** a local PostgreSQL server or a cloud PostgreSQL database such as **Supabase**.
+
+**Option A — Supabase (no local PostgreSQL installation required):**
+1. Create a free project on [Supabase](https://supabase.com/).
+2. Open **Project Settings → Database → Connection string (URI)** (for IPv4 networks/local dev, use the **Session pooler** URI) and copy it into `.env.local` as `DATABASE_URL` (replace `[YOUR-PASSWORD]` with your database password, URL-encoding special characters; if you encounter TLS chain errors with `pg`, append `?sslmode=no-verify` or `?sslmode=require&uselibpqcompat=true`).
+3. Open **SQL Editor** in Supabase, paste the contents of `database/schema.sql`, and run it once.
+
+**Option B — Local PostgreSQL:**
+Create a database named `scholarmatch`, apply `database/schema.sql`, and set `DATABASE_URL` in `.env.local`:
 
 ```powershell
 createdb -U postgres scholarmatch
@@ -22,8 +41,6 @@ psql -U postgres -d scholarmatch -f database/schema.sql
 Replace the example password in `.env.local` with your PostgreSQL password; URL-encode special characters. On Windows, if `createdb` and `psql` are not on `PATH`, run them from your PostgreSQL installation's `bin` folder (for example, `C:\Program Files\PostgreSQL\17\bin`).
 
 Open **http://localhost:3000**, create an account at `/sign-up`, then sign in at `/sign-in`.
-
-On Windows PowerShell, use `Copy-Item .env.example .env.local` instead of `cp`.
 
 To create the requested local student and admin accounts after PostgreSQL is configured, run `npm run create-demo-accounts`. It creates `student@scholarmatch.local` and `admin@scholarmatch.local` with randomly generated passwords and prints them once. Save the passwords from the terminal output. This command is for development only; never run it against a production database. It stops without modifying existing accounts if either demo address is already in use.
 
@@ -101,9 +118,9 @@ app/
   api/admin/                       Admin-only user and catalog management
   api/workspace/                   Per-account workspace synchronization
   (admin)/admin/                   Role-protected admin routes
-  dashboard/
+  (protected)/                     Role-protected student routes
     layout.tsx                     Authenticated dashboard shell and state provider
-    page.tsx                       Overview
+    dashboard/page.tsx             Overview
     profile/page.tsx               Student profile
     opportunities/page.tsx         Browse opportunities
     opportunities/[id]/page.tsx    Opportunity detail URL
@@ -131,6 +148,11 @@ lib/
 database/
   schema.sql                       PostgreSQL accounts, sessions, workspaces, and platform catalog
   admin-panel-migration.sql        Upgrade an existing PostgreSQL database for admin features
+docs/
+  ABOUT_PROJECT.md                 Overview, problem, solution, and core features
+  BACKLOG.md                       Backlog and sprint tracker
+  CODEBASE_MAP.md                  Complete file tree, graphs, schemas, and code context
+  ORIGINAL_PROJECT_PLAN.md         Original project specification
 ```
 
 ## Suggested next implementation milestones
@@ -172,4 +194,3 @@ All main navigation entries now use **real URLs** through `next/link`; route cha
 - Change the nav URL mapping in `components/scholarmatch/routes.ts` and the nav items in `components/scholarmatch/ui.tsx`.
 
 **Note:** This update changes client-side navigation and adds detail pages; it does not add production backend features or Gemini API support.
-hm
